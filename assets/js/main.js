@@ -200,6 +200,113 @@
     }
   }
 
+  /* ------------------------------------------------- google reviews slider */
+  $$('[data-greviews]').forEach(function (box) {
+    var track = $('.greviews__track', box);
+    var nav = $('.greviews__nav', box);
+    var dotsWrap = $('.greviews__dots', box);
+    var prev = $('[data-dir="prev"]', box);
+    var next = $('[data-dir="next"]', box);
+    var cards = $$('.greview', box);
+    if (!track || !nav || cards.length < 2) return;
+
+    var pages = 1, current = 0, timer = null, paused = false, visible = false, scrollT = null;
+
+    var noMotion = function () {
+      return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        || root.getAttribute('data-a11y-motion') === '1';
+    };
+    var isRtl = function () { return getComputedStyle(track).direction === 'rtl'; };
+
+    // distance from the card's start edge to the track's start edge (works in RTL and LTR)
+    var offsetOf = function (card) {
+      var t = track.getBoundingClientRect(), c = card.getBoundingClientRect();
+      var pad = parseFloat(getComputedStyle(track).paddingInlineStart) || 0;
+      return isRtl() ? (t.right - pad) - c.right : c.left - (t.left + pad);
+    };
+
+    var perView = function () {
+      var w = cards[0].getBoundingClientRect().width;
+      var gap = parseFloat(getComputedStyle(track).columnGap) || 0;
+      var pad = parseFloat(getComputedStyle(track).paddingInlineStart) || 0;
+      return Math.max(1, Math.floor((track.clientWidth - pad * 2 + gap + 2) / (w + gap)));
+    };
+
+    var goTo = function (i, smooth) {
+      i = Math.max(0, Math.min(pages - 1, i));
+      var delta = offsetOf(cards[i]);
+      track.scrollBy({ left: isRtl() ? -delta : delta, behavior: (smooth && !noMotion()) ? 'smooth' : 'auto' });
+      setCurrent(i);
+    };
+
+    var setCurrent = function (i) {
+      current = i;
+      $$('.greviews__dot', dotsWrap).forEach(function (d, k) {
+        if (k === i) d.setAttribute('aria-current', 'true'); else d.removeAttribute('aria-current');
+      });
+      prev.disabled = i <= 0;
+      next.disabled = i >= pages - 1;
+    };
+
+    var build = function () {
+      pages = cards.length - perView() + 1;
+      nav.hidden = pages < 2;
+      dotsWrap.innerHTML = '';
+      for (var k = 0; k < pages; k++) {
+        var d = doc.createElement('button');
+        d.type = 'button';
+        d.className = 'greviews__dot';
+        d.setAttribute('aria-label', 'מעבר לביקורת ' + (k + 1));
+        d.addEventListener('click', (function (n) { return function () { goTo(n, true); restart(); }; })(k));
+        dotsWrap.appendChild(d);
+      }
+      setCurrent(Math.min(current, pages - 1));
+    };
+
+    // sync dots with manual swipes / trackpad scrolling
+    track.addEventListener('scroll', function () {
+      clearTimeout(scrollT);
+      scrollT = setTimeout(function () {
+        var best = 0, bestD = Infinity;
+        for (var k = 0; k < pages; k++) {
+          var d = Math.abs(offsetOf(cards[k]));
+          if (d < bestD) { bestD = d; best = k; }
+        }
+        setCurrent(best);
+      }, 90);
+    }, { passive: true });
+
+    prev.addEventListener('click', function () { goTo(current - 1, true); restart(); });
+    next.addEventListener('click', function () { goTo(current + 1, true); restart(); });
+
+    // autoplay: only while on screen, never on hover/focus/touch or with reduced motion
+    var tick = function () {
+      if (paused || !visible || noMotion() || pages < 2) return;
+      goTo(current >= pages - 1 ? 0 : current + 1, true);
+    };
+    var restart = function () { clearInterval(timer); timer = setInterval(tick, 6500); };
+    box.addEventListener('mouseenter', function () { paused = true; });
+    box.addEventListener('mouseleave', function () { paused = false; });
+    box.addEventListener('focusin', function () { paused = true; });
+    box.addEventListener('focusout', function (e) { if (!box.contains(e.relatedTarget)) paused = false; });
+    track.addEventListener('touchstart', function () { paused = true; }, { passive: true });
+
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(function (en) { visible = en[0].isIntersecting; }, { threshold: 0.35 }).observe(box);
+    } else {
+      visible = true;
+    }
+
+    var resizeT = null;
+    window.addEventListener('resize', function () {
+      clearTimeout(resizeT);
+      resizeT = setTimeout(function () { build(); goTo(current, false); }, 150);
+    });
+
+    build();
+    restart();
+  });
+
   /* -------------------------------------------------------------- footer year */
   $$('[data-year]').forEach(function (el) { el.textContent = new Date().getFullYear(); });
 
